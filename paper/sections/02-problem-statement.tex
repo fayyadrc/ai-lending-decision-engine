@@ -1,0 +1,42 @@
+\section{Problem Statement}
+\label{sec:problem-statement}
+
+The system is a decision service that a lender's website or app calls for every new loan application. Within a fraction of a second it returns a recommendation on whether to lend, and the reasons behind it.
+
+\subsection{Input: one loan application}
+\label{sec:input}
+
+\begin{itemize}
+  \item \textbf{The loan:} how much the applicant wants and for how long (for example, 20,000 over 3 years).
+  \item \textbf{The person:} income, job, and how much debt they already have.
+  \item \textbf{Their credit history:} credit score, number of open accounts, and any late payments.
+  \item \textbf{How they applied online:} the device, the email address, and how many applications came from that device recently.
+\end{itemize}
+
+\subsection{Output: an answer for that application}
+\label{sec:output}
+
+\begin{itemize}
+  \item \textbf{Chance they won't repay:} for example, 7.2\%.
+  \item \textbf{Chance it's fraud:} for example, 0.4\%, meaning a fake identity or someone who never meant to pay.
+  \item \textbf{Expected loss in money:} for example, 1,016 on a 20,000 loan.
+  \item \textbf{Decision:} approve, send to a human to check, or decline.
+  \item \textbf{Reasons in plain words:} for example, ``High debt relative to income''.
+  \item \textbf{Which model versions made the call,} so the decision can be audited later.
+\end{itemize}
+
+\subsection{How it helps a lender}
+\label{sec:benefits}
+
+\begin{itemize}
+  \item \textbf{It decides in money, not just a score.} It weighs the interest the lender would earn against what it could lose, so it approves more good customers and turns away more of the risky ones than a single score cut-off.
+  \item \textbf{It checks credit risk and fraud together.} Banks usually handle these separately, and losses slip through the gap between the two teams.
+  \item \textbf{It sends only the cases worth checking to the review team,} most valuable first, and never more than the team can handle in a day.
+  \item \textbf{It gives every declined applicant a clear reason,} which regulators require.
+  \item \textbf{It records every decision, raises an alert when the models start going stale,} and checks that groups such as older or younger applicants are not treated unfairly.
+\end{itemize}
+
+\subsection{Scope}
+\label{sec:scope}
+
+This is a working demonstration built on public US loan data \citep{lendingclub} and synthetic fraud data \citep{jesusTurningTablesBiased2022}, not a lender's live system. It shows that a lending problem can be taken from raw data to a running, monitored decision service in which every number can be explained.

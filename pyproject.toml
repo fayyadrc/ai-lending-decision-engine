@@ -1,0 +1,23 @@
+[project]
+name = "credit-fraud-engine"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=2.0.1",
+    "lightgbm>=4.7.0",
+    "matplotlib>=3.11.2",
+    "optbinning>=1.1.0",
+    "pandas>=3.1.2",
+    "polars>=2.2.0",
+    "pyarrow>=26.0.1",
+    "scikit-learn>=1.9.1",
+    "shap>=0.54.1",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "jupyterlab>=4.6.7",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]

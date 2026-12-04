@@ -1,0 +1,14 @@
+# Raw and converted data: downloaded by script, never committed
+data/
+
+# Environment and caches
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets (API keys live in environment variables)
+.env
+
+.DS_Store

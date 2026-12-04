@@ -1,0 +1,51 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+\setlist[itemize]{itemsep=2pt,topsep=4pt}
+
+\title{Credit \& Fraud Decision Engine:\\
+  \large Combining Credit Risk and Application Fraud in One Expected-Value Lending Decision}
+\author{Fayyad Rahman Choudhury\\ Murdoch University Dubai}
+\date{Draft, \today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+% TODO: write last, once results are in (about 150--250 words).
+\end{abstract}
+
+\input{sections/01-introduction}
+\input{sections/02-problem-statement}
+\input{sections/03-background}
+\input{sections/04-data}
+\input{sections/05-credit-model}
+\input{sections/06-fraud-model}
+\input{sections/07-decision-policy}
+\input{sections/08-monitoring-fairness}
+\input{sections/09-system}
+\input{sections/10-results}
+\input{sections/11-limitations-future-work}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\input{sections/appendix-a-notation}
+\input{sections/appendix-b-glossary}
+\input{sections/appendix-c-traceability}
+\input{sections/appendix-d-model-cards}
+
+\end{document}
