@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credit Risk Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* A loan officer's calculator: inputs on the left, the live PD and its reasons on the right.
+   Same look as the project checklist: pink ground, near-black ink, teal accent, Libre Franklin. */
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--panel:light-dark(#fff8f5,#27201c);--ink:light-dark(#1a1817,#f3ece8);--mute:light-dark(#5b514d,#b8ada7);--rule:light-dark(#ecc4b9,#3e342e);--accent:light-dark(#0d7680,#43b4be);--risk:light-dark(#990f3d,#e3618a);--err:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1180px;margin:0 auto;padding:clamp(20px,3vw,40px) max(4vw,16px) 96px}
+h1{font-weight:800;font-size:clamp(30px,4.4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px}
+.intro{margin:0 0 20px;color:var(--mute);max-width:70ch}
+.presets{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:20px}
+.presets span{font-size:14px;color:var(--mute);margin-right:4px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px;align-items:start}
+fieldset{border:1px solid var(--rule);border-radius:10px;background:var(--panel);margin:0 0 16px;padding:8px 18px 14px}
+legend{font-weight:600;padding:0 6px;margin-left:-6px}
+.field{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:4px 14px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rule)}
+.field:last-child{border-bottom:0}
+label{font-size:15px}
+label small{display:block;color:var(--mute);font-size:13px}
+input{font:inherit;font-size:16px;width:100%;min-height:44px;padding:0 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+input[aria-invalid=true]{border-color:var(--err)}
+.msg{grid-column:1/-1;color:var(--err);font-size:13px;text-align:right}
+.msg:empty{display:none}
+.result{position:sticky;top:16px;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:22px 24px}
+.result h2{font-size:15px;font-weight:600;margin:0;color:var(--mute)}
+.pd{font-weight:800;font-size:clamp(56px,8vw,84px);line-height:1;letter-spacing:-.03em;margin:6px 0 2px;font-variant-numeric:tabular-nums}
+.sub{color:var(--mute);margin:0 0 18px}
+.scale{position:relative;height:56px;margin:0 0 6px}
+.track{position:absolute;left:0;right:0;top:8px;height:14px;border-radius:7px;background:color-mix(in srgb,var(--accent) 14%,transparent);overflow:hidden}
+.fill{width:0;height:100%;background:var(--accent);border-radius:7px;transition:width .3s ease}
+.avg{position:absolute;top:0;width:2px;height:30px;background:var(--ink)}
+.avg span{position:absolute;top:32px;transform:translateX(-50%);font-size:13px;white-space:nowrap;color:var(--mute)}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-bottom:18px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 20px}
+.facts div{border-top:1px solid var(--rule);padding-top:8px}
+.facts b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.facts span{font-size:13px;color:var(--mute)}
+h3{font-size:17px;margin:0 0 4px}
+.why{margin:0 0 10px;font-size:14px;color:var(--mute)}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:9px 0;border-top:1px solid var(--rule)}
+li .v{font-size:14px;color:var(--mute)}
+li .lost{font-weight:600;color:var(--risk);white-space:nowrap;font-variant-numeric:tabular-nums;grid-row:1/3;grid-column:2;align-self:center}
+li .bar{grid-column:1;height:6px;border-radius:3px;background:var(--risk);opacity:.75;margin-top:4px}
+.none{color:var(--mute);font-size:15px}
+.errors{color:var(--err);font-weight:600}
+.foot{font-size:13px;color:var(--mute);margin-top:18px}
+.banner{background:var(--err);color:#fff;padding:12px 16px;border-radius:8px;margin-bottom:16px;font-weight:600}
+.mini{display:none}
+.audit{margin-top:28px;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:22px 24px}
+.audit h2{font-size:24px;font-weight:800;letter-spacing:-.02em;margin:0 0 4px}
+.audit-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px}
+.audit-head p{margin:0;color:var(--mute);font-size:14px;max-width:70ch}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:720px;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tfoot td{font-weight:800;border-bottom:0;border-top:2px solid var(--ink)}
+.steps{margin:18px 0 0;padding-left:22px;font-size:15px}
+.steps li{display:list-item;border:0;padding:4px 0}
+.steps code{font-family:ui-monospace,Menlo,monospace;font-size:14px;overflow-wrap:anywhere}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:8px 20px;margin:18px 0 0;font-size:14px}
+.meta dt{color:var(--mute);font-size:13px}
+.meta dd{margin:0}
+.ok{color:var(--accent);font-weight:600}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}.result{position:static}
+.mini{display:flex;position:fixed;left:0;right:0;bottom:0;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--ink);color:var(--bg);font-variant-numeric:tabular-nums;z-index:5}
+.mini b{font-size:22px}}
+@media(max-width:480px){.field{grid-template-columns:minmax(0,1fr)}.facts b{font-size:20px}}
+@media(prefers-reduced-motion:reduce){.fill{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div id="banner"></div>
+<h1>Credit risk calculator</h1>
+<p class="intro">Enter an applicant's details to see their probability of default (PD) over a 3-year loan, and which inputs push it up. The PD updates as you type. Leave an optional field blank if the applicant has nothing on record.</p>
+<div class="presets"><span>Fill with</span>
+<button data-preset="example">Example applicant</button>
+<button data-preset="typical">Typical (2013–14 medians)</button>
+<button data-preset="safer">Safer</button>
+<button data-preset="riskier">Riskier</button>
+</div>
+<div class="grid">
+<form id="form" novalidate></form>
+<aside class="result" aria-live="polite">
+<h2>Probability of default</h2>
+<div class="pd" id="pd">–</div>
+<p class="sub" id="sub"></p>
+<div class="scale" aria-hidden="true"><div class="track"><div class="fill" id="fill"></div></div><div class="avg" id="avg"><span id="avgLabel"></span></div></div>
+<div class="ends" aria-hidden="true"><span>0%</span><span>50%+</span></div>
+<div class="facts">
+<div><b id="points">–</b><span>scorecard points (higher is safer)</span></div>
+<div><b id="ratio">–</b><span>times the average default rate</span></div>
+</div>
+<h3>What costs the most points</h3>
+<p class="why">Each input's points compared with its best possible points. These are the reasons the PD isn't lower.</p>
+<ol id="reasons"></ol>
+<p class="foot" id="model"></p>
+</aside>
+</div>
+<section class="audit" id="audit" aria-labelledby="audit-title">
+<div class="audit-head">
+<div><h2 id="audit-title">Audit trail</h2>
+<p>Every step from the inputs to the PD. Check any applicant by hand: add up the points column, then follow the three formulas.</p></div>
+<button id="copy" type="button">Copy audit trail</button>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Input</th><th class="n">Applicant's value</th><th>Band it falls in</th><th class="n">Points</th><th class="n">Best possible</th><th class="n">Points lost</th></tr></thead>
+<tbody id="audit-rows"></tbody>
+<tfoot><tr><td colspan="3">Total scorecard points</td><td class="n" id="audit-total"></td><td class="n" id="audit-best"></td><td class="n" id="audit-lost"></td></tr></tfoot>
+</table></div>
+<ol class="steps" id="audit-steps"></ol>
+<dl class="meta" id="audit-meta"></dl>
+</section>
+</div>
+<div class="mini" aria-hidden="true"><span>Probability of default</span><b id="miniPd">–</b></div>
+
+<script src="scorecard.js"></script>
+<script>
+{
+const SC = window.SCORECARD || (typeof SCORECARD !== "undefined" ? SCORECARD : null);
+const $ = id => document.getElementById(id);
+const GROUPS = [
+  ["Loan and income", ["loan_amnt", "annual_inc", "dti"]],
+  ["Credit score and balances", ["fico_range_low", "revol_bal", "tot_hi_cred_lim", "bc_open_to_buy", "percent_bc_gt_75"]],
+  ["Accounts and history", ["num_actv_rev_tl", "acc_open_past_24mths", "mo_sin_rcnt_tl", "mths_since_recent_bc", "mths_since_recent_inq", "mo_sin_old_rev_tl_op", "mo_sin_old_il_acct"]],
+];
+
+// scoring start: the same sum as pd_from_export in the notebook
+function scoreApplicant(values) {
+  const errors = {};
+  for (const f of SC.form) {
+    const x = values[f.name];
+    if (x === null || x === undefined || Number.isNaN(x)) { if (f.required) errors[f.name] = "Required"; }
+    else if (!Number.isFinite(x) || x < 0) errors[f.name] = "Must be 0 or more";
+  }
+  if (!errors.annual_inc && values.annual_inc === 0) errors.annual_inc = "Must be above 0";
+  if (Object.keys(errors).length) return { errors };
+
+  const row = { ...values, loan_to_income: values.loan_amnt / values.annual_inc };
+  let points = 0;
+  const parts = [];
+  for (const f of SC.features) {
+    const x = row[f.name];
+    let p, bin = null;
+    if (x === null || x === undefined || Number.isNaN(x)) p = f.missing;
+    else { bin = 0; while (bin < f.splits.length && f.splits[bin] <= x) bin++; p = f.points[bin]; }
+    points += p;
+    parts.push({ name: f.name, value: x, bin, points: p, best: f.best, lost: f.best - p });
+  }
+  const logOdds = SC.points_to_log_odds.intercept + SC.points_to_log_odds.slope * points;
+  const z = SC.platt.intercept + SC.platt.slope * logOdds;
+  const reasons = parts.filter(r => r.lost >= 0.5).sort((a, b) => b.lost - a.lost).slice(0, 4);
+  return { pd: 1 / (1 + Math.exp(-z)), points, logOdds, z, parts, reasons };
+}
+// scoring end
+
+const money = x => "$" + Math.round(x).toLocaleString("en-US");
+function show(name, x) {
+  if (x === null || x === undefined || Number.isNaN(x)) return "none on record";
+  if (name === "loan_to_income") return +(x * 100).toFixed(1) + "% of income";
+  const label = SC.labels[name];
+  if (label.includes("($)")) return money(x);
+  if (label.includes("(%)")) return +x.toFixed(2) + "%";
+  return (+x.toFixed(2)).toLocaleString("en-US");
+}
+const plain = name => SC.labels[name].replace(/ \((\$|%)\)$/, "");
+function band(part) {
+  if (part.bin === null) return "none on record (missing)";
+  const s = SC.features.find(f => f.name === part.name).splits;
+  const v = x => show(part.name, x);
+  if (!s.length) return "all values";
+  if (part.bin === 0) return "below " + v(s[0]);
+  if (part.bin === s.length) return v(s[s.length - 1]) + " or more";
+  return v(s[part.bin - 1]) + " to under " + v(s[part.bin]);
+}
+const f2 = x => x.toFixed(2), f4 = x => x.toFixed(4), f6 = x => x.toFixed(6);
+let lastAudit = "";
+let selfCheck = "";
+
+function renderAudit(r) {
+  if (r.errors) {
+    $("audit-rows").innerHTML = '<tr><td colspan="6">Fix the highlighted fields to see the working.</td></tr>';
+    ["audit-total", "audit-best", "audit-lost"].forEach(id => $(id).textContent = "");
+    $("audit-steps").innerHTML = "";
+    lastAudit = "";
+    return;
+  }
+  const P = SC.points_to_log_odds, C = SC.platt;
+  const best = r.parts.reduce((a, p) => a + p.best, 0);
+  $("audit-rows").innerHTML = r.parts.map(p =>
+    `<tr><td>${plain(p.name)}</td><td class="n">${show(p.name, p.value)}</td><td>${band(p)}</td>` +
+    `<td class="n">${f2(p.points)}</td><td class="n">${f2(p.best)}</td><td class="n">${p.lost >= 0.005 ? "−" + f2(p.lost) : "0.00"}</td></tr>`).join("");
+  $("audit-total").textContent = f2(r.points);
+  $("audit-best").textContent = f2(best);
+  $("audit-lost").textContent = "−" + f2(best - r.points);
+  const steps = [
+    `Total points: add the points column = <code>${f2(r.points)}</code>. Each row is rounded to 2 decimals, so a hand sum can be off by a few hundredths.`,
+    `Scorecard log-odds of default: <code>${f4(P.intercept)} + (${f6(P.slope)} × ${f2(r.points)}) = ${f4(r.logOdds)}</code>. Every 20 points halves the odds of default; 600 points means odds of 50:1 that the loan is repaid.`,
+    `Recalibration (step 8b, Platt scaling): <code>${f4(C.intercept)} + (${f4(C.slope)} × ${f4(r.logOdds)}) = ${f4(r.z)}</code>`,
+    `Probability of default: <code>1 / (1 + e^(${f4(-r.z)})) = ${(r.pd * 100).toFixed(2)}%</code>`,
+  ];
+  $("audit-steps").innerHTML = steps.map(t => `<li>${t}</li>`).join("");
+  lastAudit = [
+    "Credit risk calculator: audit trail",
+    "Scored at: " + new Date().toLocaleString(),
+    "Model: " + SC.model,
+    "Scorecard exported: " + (SC.exported_at || "unknown"),
+    "",
+    "Input | value | band | points | best | lost",
+    ...r.parts.map(p => [plain(p.name), show(p.name, p.value), band(p), f2(p.points), f2(p.best), f2(p.lost)].join(" | ")),
+    "",
+    "Total points: " + f2(r.points),
+    "Log-odds: " + f4(P.intercept) + " + " + f6(P.slope) + " x " + f2(r.points) + " = " + f4(r.logOdds),
+    "Recalibrated: " + f4(C.intercept) + " + " + f4(C.slope) + " x " + f4(r.logOdds) + " = " + f4(r.z),
+    "PD: " + (r.pd * 100).toFixed(2) + "%",
+    "Self-check: " + selfCheck,
+  ].join("\n");
+}
+
+function buildForm() {
+  const byName = Object.fromEntries(SC.form.map(f => [f.name, f]));
+  const listed = new Set(GROUPS.flatMap(g => g[1]));
+  const groups = [...GROUPS, ["Other", SC.form.map(f => f.name).filter(n => !listed.has(n))]];
+  $("form").innerHTML = groups.filter(g => g[1].length).map(([title, names]) =>
+    `<fieldset><legend>${title}</legend>` + names.map(n => {
+      const f = byName[n];
+      const hint = f.required ? "" : "<small>Optional: blank means none on record</small>";
+      return `<div class="field"><label for="${n}">${f.label}${hint}</label>` +
+        `<input id="${n}" name="${n}" type="number" inputmode="decimal" min="0" step="any" ${f.required ? "required" : ""}>` +
+        `<div class="msg" id="${n}-msg"></div></div>`;
+    }).join("") + "</fieldset>").join("");
+}
+
+function readForm() {
+  const v = {};
+  for (const f of SC.form) {
+    const raw = $(f.name).value.trim();
+    v[f.name] = raw === "" ? null : Number(raw);
+  }
+  return v;
+}
+
+function update() {
+  const r = scoreApplicant(readForm());
+  renderAudit(r);
+  for (const f of SC.form) {
+    const msg = r.errors ? r.errors[f.name] || "" : "";
+    $(f.name + "-msg").textContent = msg;
+    $(f.name).setAttribute("aria-invalid", msg ? "true" : "false");
+  }
+  if (r.errors) {
+    $("pd").textContent = "–"; $("miniPd").textContent = "–";
+    $("sub").innerHTML = '<span class="errors">Fix the highlighted fields to see the PD.</span>';
+    $("fill").style.width = "0%"; $("points").textContent = "–"; $("ratio").textContent = "–";
+    $("reasons").innerHTML = "";
+    return;
+  }
+  const pct = (r.pd * 100).toFixed(1) + "%";
+  $("pd").textContent = pct; $("miniPd").textContent = pct;
+  $("sub").textContent = "chance this applicant does not repay a 3-year loan";
+  $("fill").style.width = Math.min(r.pd / 0.5, 1) * 100 + "%";
+  $("points").textContent = Math.round(r.points);
+  $("ratio").textContent = (r.pd / SC.average_pd).toFixed(1) + "×";
+  const top = r.reasons.length ? r.reasons[0].lost : 1;
+  $("reasons").innerHTML = r.reasons.length ? r.reasons.map(x =>
+    `<li><span>${plain(x.name)}</span><span class="lost">−${Math.round(x.lost)} pts</span>` +
+    `<span class="v">${show(x.name, x.value)}</span><div class="bar" style="width:${x.lost / top * 100}%"></div></li>`).join("")
+    : '<li class="none">Every input is already in its best band.</li>';
+}
+
+function fill(name) {
+  const values = SC.examples[name].values;
+  for (const f of SC.form) $(f.name).value = values[f.name] ?? "";
+  update();
+}
+
+if (!SC) {
+  $("banner").innerHTML = '<div class="banner">scorecard.js is missing. Run the export cell in notebooks/credit_model.ipynb, then reload.</div>';
+} else {
+  buildForm();
+  $("avg").style.left = (SC.average_pd / 0.5 * 100) + "%";
+  $("avgLabel").textContent = "average " + (SC.average_pd * 100).toFixed(1) + "%";
+  $("model").textContent = "Model: " + SC.model + ". Average default rate: 2015 test loans. A demonstration, not a lending decision.";
+  // self-check: the page must give the notebook's answers for its examples
+  const bad = Object.entries(SC.examples).filter(([, e]) => {
+    const r = scoreApplicant(e.values);
+    return r.errors || Math.abs(r.pd - e.PD) > 1e-9 || Math.abs(r.points - e.points) > 1e-6;
+  });
+  if (bad.length) $("banner").innerHTML = `<div class="banner">This page gives different answers from the notebook for: ${bad.map(b => b[0]).join(", ")}. Rerun the export cell.</div>`;
+  const n = Object.keys(SC.examples).length;
+  selfCheck = bad.length ? `FAILED for ${bad.map(b => b[0]).join(", ")}` : `passed: all ${n} example applicants match the notebook`;
+  $("audit-meta").innerHTML =
+    `<div><dt>Model</dt><dd></dd></div><div><dt>Scorecard exported</dt><dd>${SC.exported_at || "unknown"}</dd></div>` +
+    `<div><dt>Self-check on load</dt><dd class="${bad.length ? "errors" : "ok"}">${bad.length ? "Failed" : "Passed"}: ${bad.length ? bad.map(b => b[0]).join(", ") : "all " + n + " example applicants match the notebook"}</dd></div>`;
+  $("audit-meta").querySelector("dd").textContent = SC.model;
+  $("copy").addEventListener("click", async () => {
+    const b = $("copy");
+    try { await navigator.clipboard.writeText(lastAudit); b.textContent = "Copied"; }
+    catch (e) { b.textContent = "Copy blocked: select the table instead"; }
+    setTimeout(() => b.textContent = "Copy audit trail", 2000);
+  });
+  $("form").addEventListener("input", update);
+  $("form").addEventListener("submit", e => e.preventDefault());
+  document.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => fill(b.dataset.preset)));
+  fill("example");
+}
+}
+</script>
+</body>
+</html>
