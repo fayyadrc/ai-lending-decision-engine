@@ -1,0 +1,499 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+\setlist[itemize]{itemsep=2pt,topsep=4pt}
+\graphicspath{{figures/}}
+\newcommand{\col}[1]{\texttt{\detokenize{#1}}}
+
+\title{Probability of Default on Lending Club Loans:\\
+  \large An Out-of-Time Comparison of a Scorecard, Logistic Regression and LightGBM}
+\author{Fayyad Rahman Choudhury\\ Murdoch University Dubai}
+\date{Draft, \today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This paper builds and compares three probability-of-default (PD) models for 36-month unsecured personal loans: a 15-feature weight-of-evidence (WoE) scorecard, a logistic regression on 62 features, and a LightGBM gradient-boosted tree model. The data is 545,779 finished Lending Club loans issued from 2013 to 2015. Every input is a field known when the applicant applied, and every model is tested on loans issued after the ones it learned from. On the held-out test period (July to December 2015), LightGBM reaches a Gini of 0.400, the logistic regression 0.377 and the scorecard 0.347. Lending Club's own interest rate scores 0.362, its sub-grade 0.363 and its grade 0.340. All three models predicted too few defaults (13.1--13.5\% against an actual 14.7\%), even though the population stability index of every score and scorecard input stayed below 0.04. The applicants did not change much; the default rate for the same kind of applicant did. Platt scaling fitted on the most recent six months fixed the level without changing the ranking. It brought every model's predicted default rate to 14.5--14.6\% and every risk decile to within about one percentage point of its actual rate. The recalibrated PDs are also within 0.7 points of the actual rate in each of the four US Census regions, although location is not a model input. Defaulted loans lost 88.6\% of the balance still owed. The main lesson for monitoring is that a stable population index is not enough: calibration has to be tracked by vintage as well.
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+\section{Introduction}
+\label{sec:introduction}
+
+A lender loses money on a loan when the borrower stops paying before the balance is repaid. The standard way to price that risk splits the expected loss into three parts \citep{bcbsBaselII2006}:
+\begin{equation}
+  \mathrm{EL} = \mathrm{PD} \times \mathrm{LGD} \times \mathrm{EAD},
+  \label{eq:el}
+\end{equation}
+where PD is the probability of default, LGD the share of the exposure lost if the borrower defaults, and EAD the exposure at default. This paper is about the first term.
+
+A PD model has two separate jobs. It has to \emph{rank} applicants, so the riskier ones get a higher PD, and it has to get the \emph{level} right, so that a group of loans with a predicted PD of 10\% really does default about 10\% of the time. A model can do the first job well and the second badly. A lending decision that weighs interest earned against expected loss needs both.
+
+Credit scoring in practice is still dominated by points-based scorecards built on logistic regression \citep{siddiqiIntelligentCreditScoring2017, thomasCreditScoringIts2017}. They are easy to audit, and each applicant's score breaks down into points per characteristic, which makes it straightforward to give a declined applicant the principal reasons, as US lenders must \citep{regulationB}. Benchmark studies have found that ensembles of trees usually rank borrowers better \citep{lessmannBenchmarkingStateoftheartClassification2015}. The question for a lender is how much better, and what is given up in return.
+
+Lending Club's public loan data \citep{lendingclub} is a common place to study this, but it is easy to misuse. Many of its columns are only filled in after the loan is issued, such as payments received, recoveries and the borrower's latest credit score. Recent loans have not finished, so their outcomes are unknown. A random train--test split hides the fact that the default rate changed over time. Each of these makes a model look better in testing than it would be in use.
+
+This paper makes four contributions:
+\begin{enumerate}[itemsep=2pt,topsep=4pt]
+  \item A leakage-free, out-of-time setup on Lending Club data. All 151 columns are sorted by when they become known, and the sample is restricted to loans whose outcome is final (Section~\ref{sec:data}).
+  \item A comparison of a scorecard, a logistic regression and LightGBM on the same data and split, benchmarked against Lending Club's own grade, sub-grade and interest rate (Section~\ref{sec:results-discrimination}).
+  \item Evidence that the models' main weakness on later loans is the PD level, not the ranking. This drift is invisible to the population stability index and is fixed by a two-parameter recalibration (Sections~\ref{sec:results-calibration} and~\ref{sec:results-recalibration}).
+  \item A calibration check across US regions, an LGD estimate for the decision policy, and a scorecard exported to a browser calculator that gives reason codes and checks itself against the notebook (Sections~\ref{sec:results-region}--\ref{sec:results-lgd}).
+\end{enumerate}
+
+The credit model is one half of a larger project, a credit and fraud decision engine. Its PD and LGD feed a decision policy that also uses a separate fraud model. That policy and the fraud model are outside the scope of this paper.
+
+% ---------------------------------------------------------------------------
+\section{Background}
+\label{sec:background}
+
+\subsection{Scorecards}
+
+A scorecard is built in three steps \citep{siddiqiIntelligentCreditScoring2017}. First, each characteristic is split into bins, and each bin $i$ gets a weight of evidence that compares its share of good loans with its share of bad loans:
+\begin{equation}
+  \mathrm{WoE}_i = \ln\!\left(\frac{\%\mathrm{Good}_i}{\%\mathrm{Bad}_i}\right),
+  \qquad
+  \mathrm{IV} = \sum_i \left(\%\mathrm{Good}_i - \%\mathrm{Bad}_i\right) \mathrm{WoE}_i .
+  \label{eq:woe}
+\end{equation}
+A higher WoE marks a safer bin. The information value (IV) summarises how well the whole characteristic separates good loans from bad. Second, a logistic regression is fitted on the WoE values instead of the raw values. Third, the log-odds are rescaled into points (Section~\ref{sec:method-scorecard}). Choosing the bins is itself an optimisation problem; this paper uses the mathematical-programming formulation of \citet{navas-palenciaOptimalBinningMathematical2020}.
+
+\subsection{Machine learning in credit scoring}
+
+\citet{lessmannBenchmarkingStateoftheartClassification2015} compared 41 classifiers on eight credit scoring datasets and found that ensembles generally beat logistic regression. Gradient-boosted trees such as LightGBM \citep{keLightGBMHighlyEfficient2017} learn non-linear effects and interactions without hand-made bins. The cost is that the model is no longer a table a person can read. SHAP values \citep{lundbergUnifiedApproachInterpreting2017} split each prediction into one additive contribution per feature, and can be computed exactly and quickly for tree models \citep{lundbergLocalExplanationsGlobal2020}. They explain what the model did, not why borrowers default.
+
+\subsection{Calibration and stability}
+
+Ranking is measured by the Gini coefficient, $\mathrm{Gini} = 2\,\mathrm{AUC} - 1$, where 0 is no better than random and 1 is a perfect ranking. Calibration is checked by sorting loans into bands by predicted PD and comparing each band's average PD with its actual default rate. When the probabilities are off, Platt scaling \citep{plattProbabilisticOutputsSupport1999} fits a one-variable logistic regression that maps the model's log-odds to new probabilities. \citet{niculescu-mizilPredictingGoodProbabilities2005} show that this works well when the distortion is a smooth shift or stretch.
+
+Stability over time is usually tracked with the population stability index \citep{siddiqiIntelligentCreditScoring2017}:
+\begin{equation}
+  \mathrm{PSI} = \sum_i \left(a_i - e_i\right)\ln\frac{a_i}{e_i},
+  \label{eq:psi}
+\end{equation}
+where $e_i$ and $a_i$ are the shares of the expected (development) and actual (later) populations in bin $i$. A common rule of thumb reads below 0.1 as stable, 0.1--0.25 as some shift, and above 0.25 as a major shift.
+
+\subsection{Selection bias}
+
+A lender only observes repayment for the applicants it approved. A model trained on accepted loans therefore learns from a filtered population, and can be biased when applied to everyone who applies \citep{handStatisticalClassificationMethods1997}. Reject inference tries to correct this, with mixed results \citep{crookDoesRejectInference2004}. This paper does not attempt it (Section~\ref{sec:limitations}).
+
+% ---------------------------------------------------------------------------
+\section{Data}
+\label{sec:data}
+
+\subsection{Source}
+
+The Lending Club data on Kaggle \citep{lendingclub} has two files. The accepted file holds 2,260,668 funded loans issued from June 2007 to December 2018, with 151 columns, plus 33 summary rows (``Total amount funded in policy code\ldots'') that are dropped. The rejected file holds 27.6 million applications with nine columns. Rejected applications have no outcome, so they are not used for training. Both files were converted once to Parquet with DuckDB, and every column was profiled (type, range, distinct values, missing share) into a data dictionary.
+
+\subsection{Which columns are known at application}
+
+The model may only use what the lender knew when it made the decision. Each of the 151 columns was assigned to one of the groups in Table~\ref{tab:columns}.
+
+\begin{table}[t]
+\centering
+\small
+\caption{How the 151 Lending Club columns were treated.}
+\label{tab:columns}
+\begin{tabular}{p{4.2cm}p{6.6cm}p{3.2cm}}
+\toprule
+Group & Examples & Decision \\
+\midrule
+Known at application & loan amount, purpose, income, DTI, home ownership, verification status, FICO, bureau counts and balances & Features \\
+Lending Club's own risk assessment & \col{grade}, \col{sub_grade}, \col{int_rate}, \col{installment} & Benchmark only \\
+Set after approval & \col{funded_amnt}, \col{initial_list_status}, \col{disbursement_method} & Dropped \\
+Known only after the loan starts & \col{total_pymnt}, \col{total_rec_*}, \col{recoveries}, \col{last_pymnt_d}, \col{last_fico_range_*}, \col{hardship_*}, \col{settlement_*} & Dropped (leakage) \\
+Location & \col{zip_code}, \col{addr_state} & Fairness check only \\
+Free text, identifiers, constants & \col{emp_title}, \col{desc}, \col{id}, \col{policy_code} & Dropped \\
+Joint applications & \col{application_type}, \col{*_joint}, \col{sec_app_*} & Dropped \\
+Added in December 2015 & \col{open_acc_6m}, \col{il_util}, \col{all_util}, \col{inq_fi} & Dropped (95--100\% empty) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two decisions need explaining. The \col{last_fico_range_*} columns look like bureau data but were pulled after the loan was issued, so they reflect how the loan was going. They are among the strongest predictors of default in the raw data and the easiest leak to miss. Lending Club's grade, sub-grade and interest rate are known at issue, so the leakage rule alone does not exclude them. But they are the output of Lending Club's own risk model, so they are kept aside as the score to beat instead of being used as inputs. Location is left out because it can stand in for protected characteristics. It is used only to check the results by region (Section~\ref{sec:results-region}).
+
+\subsection{Time window and target}
+
+Two facts set the time window. First, the share of missing values changes by year. About 45 bureau columns (such as \col{num_*}, \col{mo_sin_*} and \col{bc_util}) are entirely empty before 2012, about half empty in 2012, and complete from 2013. Second, recent loans have not finished. In 2016, 86,623 loans were still \textit{Current} when the data was collected. Dropping them would leave mostly early defaults and early payoffs, which overstates the default rate. Of the 36-month loans issued in 2015, only 72 were still running.
+
+The sample is therefore restricted to 36-month, individual loans issued from January 2013 to December 2015 whose outcome is final. The target is 1 for \textit{Charged Off}, \textit{Default} and the matching ``Does not meet the credit policy'' status, and 0 for \textit{Fully Paid} and its matching status. Loans that were current, late or in a grace period are excluded. PD in this paper therefore means the probability that a loan is charged off before the end of its 36-month term. It is not an annual rate. The cost of this window is about 95,000 loans from 2007 to 2012 and all 60-month loans, since 60-month loans issued from 2014 onwards could not have finished by the end of 2018.
+
+The cleaned sample has 545,779 loans with an overall default rate of 14.1\%. The rate rose every year as Lending Club lent to riskier borrowers while it grew: 12.3\% for 2013 (100,422 loans), 13.7\% for 2014 (162,570) and 14.9\% for 2015 (282,787).
+
+\subsection{Features}
+
+The models use 62 features: 59 application-time columns and three calculated ones. These are employment length in years, credit history length in months at the issue date, and loan amount divided by annual income. Three of the features are categorical: purpose, home ownership and income verification status. Missing values are kept. Most of them are in the ``months since'' columns (for example \col{mths_since_last_record} is 82\% empty and \col{mths_since_last_delinq} 50\%), where an empty value means the event never happened, which is itself informative.
+
+\subsection{Out-of-time split}
+
+The data is split by issue date (Table~\ref{tab:split}), so every model is always tested on loans issued later than the ones it learned from, as it would be in use. The test set was used once, after every modelling choice had been made.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Out-of-time split.}
+\label{tab:split}
+\begin{tabular}{lllr r}
+\toprule
+Set & Issued & Purpose & Loans & Default rate \\
+\midrule
+Train & Jan 2013 -- Dec 2014 & fit models & 262,992 & 13.2\% \\
+Validation & Jan -- Jun 2015 & early stopping, recalibration & 120,790 & 15.1\% \\
+Test & Jul -- Dec 2015 & final comparison, used once & 161,997 & 14.7\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Methods}
+\label{sec:methods}
+
+All transformations (caps, imputation, bins, WoE values) are fitted on the training set only and then applied to validation and test. The cleaned data is sorted by issue date and loan id, and every model has a fixed seed, so a rerun produces the same models. The notebook runs end to end in about a minute.
+
+\subsection{Logistic regression}
+
+The baseline uses all 62 features. Each numeric feature is capped at its 1st and 99th training percentiles, so that a handful of incomes up to \$9 million cannot dominate. Missing values are filled with the training median, with an extra indicator column for ``was missing'', and every numeric feature is standardised. Categorical features are one-hot encoded; values seen fewer than 100 times share an ``infrequent'' column. The classes are not reweighted, since that would push every predicted PD upwards.
+
+\subsection{WoE scorecard}
+\label{sec:method-scorecard}
+
+Each feature is binned with optimal binning \citep{navas-palenciaOptimalBinningMathematical2020} and its IV computed from Equation~\eqref{eq:woe}. Features are then picked in order of IV: a feature must have an IV of at least 0.02, it is skipped if its WoE correlation with an already-picked feature is above 0.6, and selection stops at 15 features. Missing values get their own bin and their own points, estimated from the data. A logistic regression is fitted on the WoE values.
+
+The log-odds are converted to points with ``points to double the odds'' (PDO) scaling. Choose a score $S_0$ at which the odds of a good loan are $o_0$, and a number of points PDO that doubles those odds. Then
+\begin{equation}
+  S = \text{Offset} + \text{Factor}\cdot\ln(\text{odds of good}),
+  \qquad
+  \text{Factor} = \frac{\mathrm{PDO}}{\ln 2},
+  \qquad
+  \text{Offset} = S_0 - \text{Factor}\cdot\ln o_0 .
+  \label{eq:pdo}
+\end{equation}
+With $S_0 = 600$, $o_0 = 50$ and $\mathrm{PDO} = 20$, Factor $= 28.85$ and Offset $= 487.1$. Inverting Equation~\eqref{eq:pdo} gives the log-odds of default from the score:
+\begin{equation}
+  \ln\frac{\mathrm{PD}}{1-\mathrm{PD}} = \frac{\text{Offset} - S}{\text{Factor}} = 16.88 - 0.03466\,S .
+  \label{eq:score-to-pd}
+\end{equation}
+The model's intercept is spread evenly over the features, so an applicant's score is simply the sum of the points for the bin they fall in on each feature. More points mean lower risk. The 15 features can give between 473 and 630 points in total; validation loans scored between 486 and 628.
+
+\subsection{LightGBM}
+
+LightGBM \citep{keLightGBMHighlyEfficient2017} uses all 62 features. It handles missing values and the three categorical features natively, so nothing is capped, filled in or scaled. The learning rate is 0.03, each leaf needs at least 200 loans, and each tree sees a random 80\% of the loans and 80\% of the features. Trees are added until the validation AUC has not improved for 100 rounds, which happened at 721 trees. Because the validation set chose when to stop, the validation Gini is slightly optimistic; the test Gini is the fair number.
+
+\subsection{Explanations and reason codes}
+
+LightGBM's predictions are explained with tree SHAP values \citep{lundbergLocalExplanationsGlobal2020} on 5,000 validation loans. For the scorecard, the reason codes come straight from the points table: for each feature, the points the applicant lost compared with that feature's best bin. The four features with the largest loss are reported as the main reasons for the score.
+
+\subsection{Recalibration}
+
+Each model's PD is recalibrated with Platt scaling \citep{plattProbabilisticOutputsSupport1999}:
+\begin{equation}
+  \mathrm{PD}' = \sigma\!\left(a + b\,\mathrm{logit}(\mathrm{PD})\right),
+  \qquad \sigma(z) = \frac{1}{1+e^{-z}},
+  \label{eq:platt}
+\end{equation}
+with $a$ and $b$ fitted by logistic regression on the validation period, the most recent finished loans before the test period. The intercept $a$ moves every PD up or down; the slope $b$ stretches or squeezes their spread. Since $b > 0$, the mapping keeps the order of the loans, so the Gini is unchanged. The notebook asserts this. LightGBM already used the validation period for early stopping, so fitting two more numbers on it is a small reuse of the same data.
+
+\subsection{Evaluation}
+
+Each model is evaluated on the test set by Gini; by calibration in ten equal-sized bands of predicted PD; and by the PSI (Equation~\ref{eq:psi}) from train to test of its predicted PD and of each scorecard input. Lending Club's interest rate, sub-grade and grade are scored the same way as benchmarks. Gini and PD level are also tracked month by month through 2015. As a fairness check, loans are grouped into the four US Census regions by state, and each region's average PD and Gini are compared with its actual default rate.
+
+\subsection{Loss given default}
+
+For each defaulted loan, the exposure is the amount lent minus the principal repaid, the net recovery is recoveries minus the collection fee, and
+\begin{equation}
+  \mathrm{LGD} = 1 - \frac{\text{net recovery}}{\text{exposure}} .
+  \label{eq:lgd}
+\end{equation}
+LGD is averaged with exposure weights. Two defaulted loans had nothing left to lose and were dropped.
+
+\subsection{Margin and expected value}
+\label{sec:margin}
+
+The margin is the yearly interest rate $r$ minus the yearly cost of funds $c$. The cost of funds is fixed at 3\% as an assumption. Lending Club's loans were funded by investors, so there is no borrowing cost to measure, and a Treasury yield would understate what a lender actually pays, since no lender borrows at the government's rate. The results are therefore reported at 1\%, 3\% and 5\%.
+
+Interest is earned only while money is lent out. This is measured on the 2013--2014 loans in dollar-years per dollar lent, as interest received divided by amount lent times interest rate: $T_{\text{repaid}} = 1.33$ for repaid loans, against 1.64 for a full 36-month schedule because many borrowers repay early, and $T_{\text{default}} = 1.05$ for defaulted loans. At default, a share $s = 57.2\%$ of the amount lent is still owed. The expected profit per dollar lent over the life of the loan is then
+\begin{equation}
+  \mathrm{EV} = (1 - \mathrm{PD})\,(r - c)\,T_{\text{repaid}} + \mathrm{PD}\,\bigl[(r - c)\,T_{\text{default}} - \mathrm{LGD} \cdot s\bigr],
+  \label{eq:ev}
+\end{equation}
+with PD from the recalibrated LightGBM model. Late fees and the funding cost of a defaulted balance while it is being recovered are ignored. Each test loan's actual return is computed in the same way from what it actually paid: total received minus collection fees, minus the amount lent, minus $c$ times its own dollar-years.
+
+% ---------------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+\subsection{Ranking}
+\label{sec:results-discrimination}
+
+Table~\ref{tab:gini} gives each model's Gini. The order is the same on validation and test, and every model scores slightly higher on test. LightGBM is the best model, beating the logistic regression on the same 62 features by 2.3 Gini points and Lending Club's interest rate by 3.8 points. The scorecard, with 15 features, falls 1.5 points short of the interest rate and the sub-grade, but beats Lending Club's seven grades. The sub-grade and the interest rate are almost identical, as expected, since Lending Club set the rate from the sub-grade.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Gini coefficient by model. Lending Club's grade and sub-grade were only scored on the test set.}
+\label{tab:gini}
+\begin{tabular}{lrrr}
+\toprule
+Model & Features & Validation Gini & Test Gini \\
+\midrule
+LightGBM & 62 & 0.385 & \textbf{0.400} \\
+Logistic regression & 62 & 0.362 & 0.377 \\
+Lending Club sub-grade & -- & -- & 0.363 \\
+Lending Club interest rate & -- & 0.350 & 0.362 \\
+WoE scorecard & 15 & 0.334 & 0.347 \\
+Lending Club grade & -- & -- & 0.340 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The scorecard's strongest features by IV are FICO score (0.136), annual income (0.091), unused bankcard credit (0.083), total credit limit (0.081) and average current balance (0.076). About 30 features have an IV below 0.02, and rare-event columns such as tax liens score close to zero. The 15 selected features are listed in Appendix~\ref{app:features}.
+
+\subsection{Calibration}
+\label{sec:results-calibration}
+
+All three models predicted too few defaults on the test set (Table~\ref{tab:calibration}, ``before''). The gap appears in nearly every PD band and is largest in the middle-to-high risk bands: 2.4 points for LightGBM and the logistic regression, and 3.0 points for the scorecard. LightGBM's riskiest band is the closest (32.1\% predicted against 33.2\% actual); the scorecard's is the furthest off (27.4\% against 30.2\%). The same under-prediction is visible on validation, where the models predicted 13.7--14.0\% against an actual 15.1\%.
+
+\subsection{Stability}
+\label{sec:results-stability}
+
+The PSI from train to test is 0.005 for LightGBM's PD, 0.007 for the logistic regression's and 0.002 for the scorecard's. The largest PSI of any scorecard input is 0.039, for the share of bankcards more than 75\% used, followed by DTI at 0.024. Every value is far below the 0.1 threshold. By the usual reading, nothing had changed.
+
+The two results together show where the drift is. The mix of applicants barely moved between 2013--14 and 2015, but the same kind of applicant defaulted more often. Training loans defaulted at 13.2\%; the 2015 loans defaulted at 14.7--15.1\%. The PSI measures only the inputs and the score, so it cannot see a change in the outcome. Only the calibration check does.
+
+\subsection{Recalibration}
+\label{sec:results-recalibration}
+
+Table~\ref{tab:calibration} gives the Platt parameters and the effect on the test set. After recalibration every model's predicted default rate is within about 0.2 points of the actual 14.7\%, and every band of every model is within about one point of its actual rate. The scorecard's riskiest band moved from 27.4\% to 29.7\%, against an actual 30.2\%. Figure~\ref{fig:calibration} shows the bands before and after.
+
+All three slopes are close to 1 (0.966--0.992). The models' spread of PDs was already about right, and the correction is almost entirely a shift in level, which matches the explanation above. One side effect is that the safest band is now slightly over-predicted: for LightGBM, 3.4\% against an actual 2.8\%.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Platt recalibration, fitted on validation and evaluated on test. Actual test default rate 14.7\%. The band gap is the largest difference, in percentage points, between average predicted PD and actual default rate across the ten PD bands.}
+\label{tab:calibration}
+\begin{tabular}{lrrcccc}
+\toprule
+ & & & \multicolumn{2}{c}{Predicted default rate} & \multicolumn{2}{c}{Largest band gap} \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Model & $a$ & $b$ & before & after & before & after \\
+\midrule
+LightGBM & 0.044 & 0.969 & 13.5\% & 14.6\% & 2.4 & 1.0 \\
+Logistic regression & 0.047 & 0.966 & 13.3\% & 14.5\% & 2.4 & 1.0 \\
+WoE scorecard & 0.106 & 0.992 & 13.1\% & 14.5\% & 3.0 & 1.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{calibration-after}
+\caption{Average predicted PD against actual default rate in ten equal-sized bands of the test set, before and after Platt scaling. Points on the dashed diagonal are perfectly calibrated.}
+\label{fig:calibration}
+\end{figure}
+
+\subsection{Over time}
+\label{sec:results-time}
+
+Figure~\ref{fig:monthly} tracks each model month by month through 2015. Ranking is steady: in the test months LightGBM's Gini stays between 0.392 and 0.413, the logistic regression's between 0.371 and 0.387, and the scorecard's between 0.340 and 0.351. The order of the three models never changes. The recalibrated PD follows the actual monthly default rate, which moves between 14.1\% and 15.6\%. The predictions stay within about one point, except in December, when 15.6\% of loans defaulted against a predicted 14.5--14.8\%. Only July to December is a fair test of the PD level, since the recalibration was fitted on January to June.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{monthly}
+\caption{Loans issued in 2015, by month of issue. Left: Gini of each model. Right: recalibrated average PD of each model against the actual default rate. The dashed line separates the validation months (used for recalibration) from the test months.}
+\label{fig:monthly}
+\end{figure}
+
+\subsection{Calibration by region}
+\label{sec:results-region}
+
+Location is not a model input. Table~\ref{tab:region} compares each Census region's recalibrated PD with its actual default rate. Every region's average PD is within 0.7 points of its actual rate. The models slightly over-predict in the Midwest and under-predict in the Northeast and South. Ranking is a little weaker in the Northeast and South (LightGBM 0.390 and 0.398) than in the Midwest and West (0.407 in both). No region is scored very differently from how its loans actually performed.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Test set by US Census region, with recalibrated PDs.}
+\label{tab:region}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & & & \multicolumn{2}{c}{Average PD} & \multicolumn{2}{c}{Gini} \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Region & Loans & Actual & LightGBM & Scorecard & LightGBM & Scorecard \\
+\midrule
+Northeast & 33,065 & 14.7\% & 14.3\% & 14.0\% & 0.390 & 0.343 \\
+Midwest & 29,113 & 14.3\% & 14.8\% & 15.0\% & 0.407 & 0.360 \\
+South & 57,970 & 15.2\% & 14.8\% & 14.6\% & 0.398 & 0.342 \\
+West & 41,849 & 14.3\% & 14.5\% & 14.2\% & 0.407 & 0.351 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{What drives the predictions}
+\label{sec:results-shap}
+
+The SHAP summary for LightGBM (Figure~\ref{fig:shap}) puts FICO score first: a higher score lowers the PD. DTI, accounts opened in the past 24 months, loan-to-income and annual income come next, followed by the share of bankcards more than 75\% used, recent new accounts, purpose and home ownership. These are largely the same characteristics the scorecard picked by IV, which is some reassurance that LightGBM is not relying on something odd.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{shap-summary}
+\caption{SHAP values for LightGBM on 5,000 validation loans. Each dot is one loan; its position is how much that feature moved the loan's log-odds of default, and its colour is the feature's value.}
+\label{fig:shap}
+\end{figure}
+
+For the scorecard, a single applicant's score can be read directly from the points table. Table~\ref{tab:example} shows the four reason codes for an example applicant with a FICO score of 700, an income of \$65,000, a \$12,000 loan and a DTI of 18.5\%. The applicant scores 560 points, which gives a recalibrated PD of 8.4\%, about 0.6 times the 2015 average. The scorecard is exported from the notebook to a browser calculator that shows this breakdown for any applicant. On load, the page re-scores a set of example applicants and shows a warning if any answer differs from the notebook's.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Reason codes for an example applicant: the four features where the applicant lost the most points compared with that feature's best bin.}
+\label{tab:example}
+\begin{tabular}{lrrr}
+\toprule
+Feature & Applicant & Points & Points lost \\
+\midrule
+FICO score (low end of range) & 700 & 38.2 & $-14.0$ \\
+Total credit limit & \$120,000 & 36.0 & $-11.3$ \\
+Unused bankcard credit & \$6,000 & 37.8 & $-11.2$ \\
+Accounts opened in the last 24 months & 3 & 37.9 & $-5.6$ \\
+\midrule
+Total score & & 559.7 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Loss given default}
+\label{sec:results-lgd}
+
+Defaulted loans lose almost everything still owed (Table~\ref{tab:lgd}). The exposure-weighted LGD for loans issued in 2013--2014 is 88.6\%, so the lender recovers about 11 cents per dollar outstanding. LGD barely varies by grade (88.1--89.1\%). The share of defaults with no recovery at all rose from 7.6\% for 2013 loans to 28.0\% for 2015 loans. Recoveries on the later loans were probably still coming in when the data was collected, yet the exposure-weighted LGD barely moved. The decision policy uses 88.6\%.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Loss given default by year of issue.}
+\label{tab:lgd}
+\begin{tabular}{lrrrr}
+\toprule
+Issued & Defaults & Average exposure & LGD (exposure-weighted) & No recovery \\
+\midrule
+2013 & 12,378 & \$6,963 & 88.6\% & 7.6\% \\
+2014 & 22,315 & \$6,929 & 88.6\% & 24.6\% \\
+2015 & 42,087 & \$7,286 & 89.3\% & 28.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Margin and expected value}
+\label{sec:results-margin}
+
+At a 3\% cost of funds, the average expected value of a test loan (Equation~\eqref{eq:ev}) is 3.0\% of the amount lent, against an actual return of 2.4\%. By band of predicted PD, the expected value is within 0.5 points of the actual return in bands 1--7. It is too optimistic for the riskiest loans: by 1.3--1.4 points in bands 8--9 and 2.3 points in band 10, where the actual return is $-4.1\%$.
+
+Table~\ref{tab:sensitivity} applies a simple policy: approve a loan only if its expected value is positive. All of these loans were approved by Lending Club, so the table shows which of them the model would have turned down. The cost of funds changes the decisions a lot: from 93\% approved at 1\% to 53\% at 5\%. At a high cost of funds, even very safe loans are declined, because their low interest rate leaves almost no margin. That is why the approved loans' default rate is higher at 5\% than at 3\%. At every rate, the policy earns more than approving every loan.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Approving only loans with a positive expected value, at three costs of funds (test set, July--December 2015). Returns are actual, per dollar lent, averaged over loans.}
+\label{tab:sensitivity}
+\begin{tabular}{lrrr}
+\toprule
+Cost of funds & 1\% & 3\% & 5\% \\
+\midrule
+Share approved & 92.7\% & 81.0\% & 53.4\% \\
+Default rate, approved & 13.9\% & 13.3\% & 14.1\% \\
+Default rate, declined & 25.3\% & 20.6\% & 15.4\% \\
+Actual return, approve all & 4.9\% & 2.4\% & $-0.1\%$ \\
+Actual return, policy & 5.4\% & 3.2\% & 1.4\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{How much does machine learning add?} LightGBM ranks borrowers 5.3 Gini points better than the 15-feature scorecard and 2.3 points better than a logistic regression with the same 62 features. Part of the gain comes from more features and part from non-linear effects. It also beats Lending Club's own pricing by 3.8 points, using only what the applicant and the credit bureau provided. The scorecard is the weakest model, but it is the only one whose every number a person can check by hand, and it still ranks slightly better than Lending Club's seven grades. Which model to use depends on what the lender needs to defend. Where every decline has to be explained, the scorecard's reason codes are exact. LightGBM's SHAP values can serve the same role, but they are explanations of a model, not a points table.
+
+\paragraph{Why are the Gini values modest?} Gini values of 0.35--0.40 are low next to those often reported for application scorecards. The main reason is that every loan here was already approved, and priced, by Lending Club. The models only have to separate risk within a population that has already been screened, which is harder than separating everyone who applies.
+
+\paragraph{Drift in the outcome, not the borrowers.} The most practical finding is that the models' error on later loans was in the PD level, not the ranking, and that the usual stability check did not see it. Every PSI was below 0.04, while the default rate for the same scores rose by one to two percentage points. A lender that monitored only the PSI would have under-estimated its losses on the 2015 loans. Monitoring therefore has to include calibration by vintage: predicted against actual default rate for each issue month, once the outcomes are known.
+
+\paragraph{Recalibration is cheap.} Because all three Platt slopes are close to 1, the fix is a single level shift that leaves the ranking alone. A lender could refit these two numbers regularly on the most recent finished loans without retraining. The catch is timing: a 36-month default rate takes up to three years to observe, so the ``most recent'' finished loans are already old. In practice, an early signal such as 12-month delinquency would be needed to see a shift sooner.
+
+\paragraph{Implications for the decision policy.} With an LGD of about 89\%, a default costs almost the whole remaining balance. The expected loss in Equation~\eqref{eq:el} is then driven almost entirely by PD, which makes a well-calibrated PD more important than a small gain in ranking. The cost of funds matters almost as much: Table~\ref{tab:sensitivity} shows that it moves the approval rate far more than any difference between the models. Because no real funding cost can be measured from this data, the decision policy should treat it as a setting to choose and report the results at more than one value.
+
+% ---------------------------------------------------------------------------
+\section{Limitations and Future Work}
+\label{sec:limitations}
+
+\begin{itemize}
+  \item \textbf{Accepted loans only.} The models never see the applicants Lending Club rejected, so their PDs may be biased for a lender with a different approval policy. Reject inference with the 27.6 million rejected applications is future work.
+  \item \textbf{One lender, one period.} The data comes from one US online lender from 2013 to 2015, a benign period for credit. The models have not been tested through a downturn, or on another lender's or country's borrowers.
+  \item \textbf{36-month loans only.} 60-month loans were excluded because recent ones had not finished. A lender offering both terms would need a second model or a fixed outcome window.
+  \item \textbf{Reuse of the validation period.} The validation period chose LightGBM's number of trees and fitted the Platt parameters. The test set was not used for either.
+  \item \textbf{No uncertainty estimates.} The Gini differences are reported without confidence intervals. With 161,997 test loans the larger gaps are unlikely to be noise, but the 0.001 gap between the sub-grade and the interest rate certainly could be. A DeLong test or bootstrap would settle this.
+  \item \textbf{Incomplete recoveries.} Recoveries on 2015 defaults may not have finished by the end of 2018, so the LGD for that year is less reliable. The decision policy uses the 2013--2014 value for this reason.
+  \item \textbf{Limited fairness check.} Lending Club's data has no protected characteristics, so the check is by region only, and calibration by group is only one of several fairness criteria.
+  \item \textbf{Next steps.} Reason codes from LightGBM's SHAP values, monotonic constraints so that PD can only fall as FICO rises, and moving the feature code into a shared module for training and serving.
+  \item \textbf{Assumed cost of funds.} The 3\% cost of funds is an assumption, not a measurement, and the approval rate is sensitive to it (Table~\ref{tab:sensitivity}). The expected value also over-states the return on the riskiest loans by up to 2.3 points, because riskier loans default sooner, with more of the loan still owed, than the average defaulted loan.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+
+On 545,779 finished Lending Club loans, tested out of time with application-time inputs only, LightGBM ranked borrowers best (Gini 0.400) and beat Lending Club's own pricing (0.362). A 15-feature scorecard reached 0.347 while staying fully readable. All three models ranked consistently from month to month, but all under-predicted defaults on later loans, because the default rate rose while the applicants stayed much the same. The population stability index missed this and the calibration check caught it. A two-parameter Platt recalibration on the most recent loans fixed the level without changing the ranking. For a lender, the lesson is to monitor PD calibration by vintage alongside population stability, and to recalibrate on the most recent finished loans.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+
+\section{Scorecard Features}
+\label{app:features}
+
+\begin{table}[h]
+\centering
+\small
+\caption{The 15 scorecard features, in the order they were selected.}
+\begin{tabular}{ll}
+\toprule
+Column & Meaning \\
+\midrule
+\col{fico_range_low} & FICO score, low end of range \\
+\col{annual_inc} & annual income \\
+\col{bc_open_to_buy} & unused credit on bankcards \\
+\col{tot_hi_cred_lim} & total credit limit \\
+\col{acc_open_past_24mths} & accounts opened in the last 24 months \\
+\col{dti} & debt-to-income ratio \\
+\col{loan_to_income} & loan amount divided by annual income (calculated) \\
+\col{mo_sin_rcnt_tl} & months since the newest account was opened \\
+\col{mo_sin_old_rev_tl_op} & months since the oldest revolving account was opened \\
+\col{percent_bc_gt_75} & share of bankcards more than 75\% used \\
+\col{mths_since_recent_inq} & months since the last credit inquiry \\
+\col{mths_since_recent_bc} & months since the newest bankcard was opened \\
+\col{mo_sin_old_il_acct} & months since the oldest instalment loan was opened \\
+\col{num_actv_rev_tl} & active revolving accounts \\
+\col{revol_bal} & revolving balance \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Reproducibility}
+\label{app:reproducibility}
+
+Everything in this paper comes from two notebooks in the project repository. \texttt{data\_dictionary.ipynb} converts the raw files to Parquet and profiles every column. \texttt{credit\_model.ipynb} builds the sample, trains and evaluates the three models, exports the scorecard to the browser calculator, and saves the models as version \texttt{credit-v1} with a metadata file recording the data windows, test results, LGD and library versions (scikit-learn 1.9.1, LightGBM 4.7.0, optbinning 1.1.0, pandas 3.1.2, NumPy 2.5.5). The raw data is not redistributed; it can be downloaded from Kaggle \citep{lendingclub}.
+
+\end{document}

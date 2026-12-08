@@ -1,0 +1,45 @@
+{
+  "version": "credit-v1",
+  "created": "2026-12-07 15:57",
+  "code": "7ea16be-dirty",
+  "data": {
+    "train": "2013-01 to 2014-12",
+    "validation": "2015-01 to 2015-06",
+    "test": "2015-07 to 2015-12",
+    "loans": {
+      "train": 262992,
+      "validation": 120790,
+      "test": 161997
+    }
+  },
+  "target": "default within the 36-month term (Charged Off or Default = 1, Fully Paid = 0)",
+  "test": {
+    "LightGBM": {
+      "gini": 0.4002,
+      "predicted_default_rate": 0.1461
+    },
+    "logistic regression": {
+      "gini": 0.3773,
+      "predicted_default_rate": 0.1454
+    },
+    "WoE scorecard": {
+      "gini": 0.3471,
+      "predicted_default_rate": 0.1448
+    },
+    "actual_default_rate": 0.147
+  },
+  "lgd": 0.8856,
+  "margin": {
+    "cost_of_funds": 0.03,
+    "years_repaid": 1.3311,
+    "years_default": 1.0479,
+    "exposure_share": 0.5718
+  },
+  "libraries": {
+    "scikit-learn": "1.9.1",
+    "lightgbm": "4.7.0",
+    "optbinning": "1.1.0",
+    "pandas": "3.1.2",
+    "numpy": "2.5.5"
+  }
+}

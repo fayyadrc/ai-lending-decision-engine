@@ -219,6 +219,7 @@ function renderAudit(r) {
     "Credit risk calculator: audit trail",
     "Scored at: " + new Date().toLocaleString(),
     "Model: " + SC.model,
+    "Model version: " + (SC.version || "unknown"),
     "Scorecard exported: " + (SC.exported_at || "unknown"),
     "",
     "Input | value | band | points | best | lost",
@@ -305,7 +306,7 @@ if (!SC) {
   const n = Object.keys(SC.examples).length;
   selfCheck = bad.length ? `FAILED for ${bad.map(b => b[0]).join(", ")}` : `passed: all ${n} example applicants match the notebook`;
   $("audit-meta").innerHTML =
-    `<div><dt>Model</dt><dd></dd></div><div><dt>Scorecard exported</dt><dd>${SC.exported_at || "unknown"}</dd></div>` +
+    `<div><dt>Model</dt><dd></dd></div><div><dt>Model version</dt><dd>${SC.version || "unknown"}</dd></div><div><dt>Scorecard exported</dt><dd>${SC.exported_at || "unknown"}</dd></div>` +
     `<div><dt>Self-check on load</dt><dd class="${bad.length ? "errors" : "ok"}">${bad.length ? "Failed" : "Passed"}: ${bad.length ? bad.map(b => b[0]).join(", ") : "all " + n + " example applicants match the notebook"}</dd></div>`;
   $("audit-meta").querySelector("dd").textContent = SC.model;
   $("copy").addEventListener("click", async () => {
