@@ -2,7 +2,7 @@
 const SCORECARD = {
  "model": "WoE scorecard trained on 2013–2014 Lending Club loans, recalibrated on Jan–Jun 2015 (test Gini 0.347)",
  "version": "credit-v1",
- "exported_at": "2026-12-07 15:57",
+ "exported_at": "2026-12-08 18:16",
  "form": [
   {
    "name": "fico_range_low",

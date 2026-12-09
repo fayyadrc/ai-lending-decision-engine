@@ -302,12 +302,13 @@ if (!SC) {
     const r = scoreApplicant(e.values);
     return r.errors || Math.abs(r.pd - e.PD) > 1e-9 || Math.abs(r.points - e.points) > 1e-6;
   });
-  if (bad.length) $("banner").innerHTML = `<div class="banner">This page gives different answers from the notebook for: ${bad.map(b => b[0]).join(", ")}. Rerun the export cell.</div>`;
-  const n = Object.keys(SC.examples).length;
-  selfCheck = bad.length ? `FAILED for ${bad.map(b => b[0]).join(", ")}` : `passed: all ${n} example applicants match the notebook`;
+  const failed = bad.map(b => b[0]).join(", ");
+  if (bad.length) $("banner").innerHTML = `<div class="banner">This page gives different answers from the notebook for: ${failed}. Rerun the export cell.</div>`;
+  const matched = `all ${Object.keys(SC.examples).length} example applicants match the notebook`;
+  selfCheck = bad.length ? "FAILED for " + failed : "passed: " + matched;
   $("audit-meta").innerHTML =
     `<div><dt>Model</dt><dd></dd></div><div><dt>Model version</dt><dd>${SC.version || "unknown"}</dd></div><div><dt>Scorecard exported</dt><dd>${SC.exported_at || "unknown"}</dd></div>` +
-    `<div><dt>Self-check on load</dt><dd class="${bad.length ? "errors" : "ok"}">${bad.length ? "Failed" : "Passed"}: ${bad.length ? bad.map(b => b[0]).join(", ") : "all " + n + " example applicants match the notebook"}</dd></div>`;
+    `<div><dt>Self-check on load</dt><dd class="${bad.length ? "errors" : "ok"}">${bad.length ? "Failed: " + failed : "Passed: " + matched}</dd></div>`;
   $("audit-meta").querySelector("dd").textContent = SC.model;
   $("copy").addEventListener("click", async () => {
     const b = $("copy");

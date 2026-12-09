@@ -446,7 +446,7 @@ Actual return, policy & 5.4\% & 3.2\% & 1.4\% \\
   \item \textbf{No uncertainty estimates.} The Gini differences are reported without confidence intervals. With 161,997 test loans the larger gaps are unlikely to be noise, but the 0.001 gap between the sub-grade and the interest rate certainly could be. A DeLong test or bootstrap would settle this.
   \item \textbf{Incomplete recoveries.} Recoveries on 2015 defaults may not have finished by the end of 2018, so the LGD for that year is less reliable. The decision policy uses the 2013--2014 value for this reason.
   \item \textbf{Limited fairness check.} Lending Club's data has no protected characteristics, so the check is by region only, and calibration by group is only one of several fairness criteria.
-  \item \textbf{Next steps.} Reason codes from LightGBM's SHAP values, monotonic constraints so that PD can only fall as FICO rises, and moving the feature code into a shared module for training and serving.
+  \item \textbf{Next steps.} Reason codes from LightGBM's SHAP values, and monotonic constraints so that PD can only fall as FICO rises.
   \item \textbf{Assumed cost of funds.} The 3\% cost of funds is an assumption, not a measurement, and the approval rate is sensitive to it (Table~\ref{tab:sensitivity}). The expected value also over-states the return on the riskiest loans by up to 2.3 points, because riskier loans default sooner, with more of the loan still owed, than the average defaulted loan.
 \end{itemize}
 
@@ -494,6 +494,6 @@ Column & Meaning \\
 \section{Reproducibility}
 \label{app:reproducibility}
 
-Everything in this paper comes from two notebooks in the project repository. \texttt{data\_dictionary.ipynb} converts the raw files to Parquet and profiles every column. \texttt{credit\_model.ipynb} builds the sample, trains and evaluates the three models, exports the scorecard to the browser calculator, and saves the models as version \texttt{credit-v1} with a metadata file recording the data windows, test results, LGD and library versions (scikit-learn 1.9.1, LightGBM 4.7.0, optbinning 1.1.0, pandas 3.1.2, NumPy 2.5.5). The raw data is not redistributed; it can be downloaded from Kaggle \citep{lendingclub}.
+Everything in this paper comes from two notebooks in the project repository. \texttt{data\_dictionary.ipynb} converts the raw files to Parquet and profiles every column. \texttt{credit\_model.ipynb} builds the sample, trains and evaluates the three models, exports the scorecard to the browser calculator, and saves the models as version \texttt{credit-v1} with a metadata file recording the data windows, test results, LGD and library versions (scikit-learn 1.9.1, LightGBM 4.7.0, optbinning 1.1.0, pandas 3.1.2, NumPy 2.5.5). The derived features and the scoring code are in the \texttt{credit\_model} Python package in the same repository. The notebook uses it for training, it loads the saved models to score new applicants, and its tests check it against the browser calculator. The raw data is not redistributed; it can be downloaded from Kaggle \citep{lendingclub}.
 
 \end{document}

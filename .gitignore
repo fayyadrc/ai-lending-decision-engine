@@ -13,5 +13,3 @@ __pycache__/
 
 .DS_Store
 
-# Saved models: rebuilt by notebooks/credit_model.ipynb (metadata.json is kept)
-models/**/*.joblib
